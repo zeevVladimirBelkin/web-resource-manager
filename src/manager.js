@@ -25,11 +25,11 @@ export class ResourceManager extends EventTarget {
   async status(id,r){const a=await this.storage.get("resource:"+id)??{};r??=await this.descriptor(id);return {id,descriptor:r,installedVersion:a.active?.descriptor.version,loaded:a.partial?.blob.size??a.active?.blob.size??0,total:a.partial?.descriptor.size??r.size,state:this.jobs.has(id)?"downloading":a.partial?"partial":a.active?(same(a.active.descriptor,r)?"downloaded":"outdated"):"not-downloaded"}}
   async list(){return Promise.all((await this.manifest()).filter(this.supported).map(r=>this.status(r.id,r)))}
   async checkForUpdates(){await this.manifest(true);return this.list()}
-  async load(id){
+  async load(id,{allowDownload=true,allowUpdate=true}={}){
     let a=(await this.storage.get("resource:"+id))?.active;
     if(a&&this.supported(a.descriptor)){
-      if(await this.allowed(true))this.descriptor(id).then(r=>{if(!same(a.descriptor,r))return this.transfer(id,true)}).catch(error=>this.emit("error",{id,error}));
-    }else{if(!await this.allowed(false))throw Error("Automatic download deferred");await this.transfer(id,true);a=(await this.storage.get("resource:"+id)).active}
+      if(allowUpdate&&await this.allowed(true))this.descriptor(id).then(r=>{if(!same(a.descriptor,r))return this.transfer(id,true)}).catch(error=>this.emit("error",{id,error}));
+    }else{if(!allowDownload||!await this.allowed(false))throw Error("Automatic download deferred");await this.transfer(id,true);a=(await this.storage.get("resource:"+id)).active}
     const old=this.decoded.get(id);if(old&&same(old.descriptor,a.descriptor))return old.promise;
     const promise=(async()=>{let b=a.blob;if(a.descriptor.compression==="gzip")b=await new Response(b.stream().pipeThrough(new DecompressionStream("gzip"))).blob();return a.descriptor.format==="json"?JSON.parse(await b.text()):a.descriptor.format==="text"?b.text():b.arrayBuffer()})();
     this.decoded.set(id,{descriptor:a.descriptor,promise});try{return await promise}catch(e){if(this.decoded.get(id)?.promise===promise)this.decoded.delete(id);throw e}
